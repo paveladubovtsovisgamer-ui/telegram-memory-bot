@@ -2,7 +2,10 @@ import asyncio
 import logging
 import os
 
-from aiogram import Bot, Dispatcher
+from collections import defaultdict
+
+from aiogram import Bot, Dispatcher, F, BaseMiddleware
+from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, BotCommand
 from dotenv import load_dotenv
@@ -22,7 +25,8 @@ from ai import ask_ai
 
 
 # НАСТРОЙКА БОТА
-BOT_TOKEN = os.getenv("BOT_TOKEN")
+
+BOT_TOKEN = os.getenv("NEW_BOT_TOKEN")
 
 if not BOT_TOKEN:
     raise ValueError("Не найден BOT_TOKEN в файле .env")
@@ -30,12 +34,37 @@ if not BOT_TOKEN:
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
+
+# ПОСЛЕДОВАТЕЛЬНАЯ ОБРАБОТКА СООБЩЕНИЙ
+
+class UserLockMiddleware(BaseMiddleware):
+
+    def __init__(self):
+        self.locks = defaultdict(asyncio.Lock)
+
+    async def __call__(self, handler, event, data):
+
+        user = getattr(event, "from_user", None)
+
+        if user is None:
+            return await handler(event, data)
+
+        async with self.locks[user.id]:
+            return await handler(event, data)
+
+
+# Подключаем middleware
+dp.message.outer_middleware(UserLockMiddleware())
+
+
 # Пользователи, завершившие диалог
 ended_users = set()
 
 
 # ОТПРАВКА ДЛИННЫХ СООБЩЕНИЙ
+
 async def send_long_message(message: Message, text: str):
+
     MAX_LENGTH = 4000
 
     for i in range(0, len(text), MAX_LENGTH):
@@ -44,6 +73,7 @@ async def send_long_message(message: Message, text: str):
 
 
 # РЕГИСТРАЦИЯ КОМАНД
+
 async def set_bot_commands():
 
     commands = [
@@ -61,7 +91,8 @@ async def set_bot_commands():
 
 
 # КОМАНДА /start
-@dp.message(CommandStart())
+
+@dp.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
 async def start_command(message: Message):
 
     user_id = message.from_user.id
@@ -127,7 +158,8 @@ async def start_command(message: Message):
 
 
 # КОМАНДА /help
-@dp.message(Command("help"))
+
+@dp.message(Command("help"), F.chat.type == ChatType.PRIVATE)
 async def help_command(message: Message):
 
     answer = (
@@ -149,7 +181,8 @@ async def help_command(message: Message):
 
 
 # КОМАНДА /remember
-@dp.message(Command("remember"))
+
+@dp.message(Command("remember"), F.chat.type == ChatType.PRIVATE)
 async def remember_command(message: Message):
 
     user_id = message.from_user.id
@@ -176,7 +209,8 @@ async def remember_command(message: Message):
 
 
 # КОМАНДА /memory
-@dp.message(Command("memory"))
+
+@dp.message(Command("memory"), F.chat.type == ChatType.PRIVATE)
 async def memory_command(message: Message):
 
     user_id = message.from_user.id
@@ -199,7 +233,8 @@ async def memory_command(message: Message):
 
 
 # КОМАНДА /search
-@dp.message(Command("search"))
+
+@dp.message(Command("search"), F.chat.type == ChatType.PRIVATE)
 async def search_command(message: Message):
 
     user_id = message.from_user.id
@@ -233,7 +268,8 @@ async def search_command(message: Message):
 
 
 # КОМАНДА /forget
-@dp.message(Command("forget"))
+
+@dp.message(Command("forget"), F.chat.type == ChatType.PRIVATE)
 async def forget_command(message: Message):
 
     user_id = message.from_user.id
@@ -260,16 +296,19 @@ async def forget_command(message: Message):
 
 
 # КОМАНДА /restart
-@dp.message(Command("restart"))
-async def restart_command(message: Message):
 
+@dp.message(Command("restart"), F.chat.type == ChatType.PRIVATE)
+async def restart_command(message: Message):
     user_id = message.from_user.id
 
-    # Очищаем историю переписки
+    # Очищаем историю предыдущего диалога
     await clear_history(user_id)
 
-    # Разрешаем общение
+    # Снимаем блокировку после команды /end
     ended_users.discard(user_id)
+
+    # Сохраняем команду /restart в новой истории
+    await save_message(user_id, "user", message.text)
 
     answer = (
         "🔄 Мы начали новый диалог!\n\n"
@@ -278,11 +317,16 @@ async def restart_command(message: Message):
         "Можешь задавать новый вопрос!"
     )
 
+    # Отправляем ответ пользователю
     await message.answer(answer)
+
+    # Сохраняем ответ бота в новой истории
+    await save_message(user_id, "assistant", answer)
+
 
 
 # КОМАНДА /end
-@dp.message(Command("end"))
+@dp.message(Command("end"), F.chat.type == ChatType.PRIVATE)
 async def end_command(message: Message):
 
     user_id = message.from_user.id
@@ -299,7 +343,8 @@ async def end_command(message: Message):
 
 
 # ОБРАБОТКА ОБЫЧНЫХ СООБЩЕНИЙ ЧЕРЕЗ ИИ
-@dp.message()
+
+@dp.message(F.chat.type == ChatType.PRIVATE)
 async def handle_message(message: Message):
 
     user_id = message.from_user.id
@@ -341,6 +386,7 @@ async def handle_message(message: Message):
 
 
 # ЗАПУСК БОТА
+
 async def main():
 
     logging.basicConfig(level=logging.INFO)
@@ -361,6 +407,7 @@ async def main():
 
 
 # ТОЧКА ВХОДА
+
 if __name__ == "__main__":
 
     try:

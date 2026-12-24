@@ -1,21 +1,41 @@
-# Секреты
-.env
 
-# Виртуальное окружение
-.venv/
-venv/
+# Секретные данные
+.env
+.env.*
+!.env.example
+
+# Базы данных
+*.db
+*.sqlite
+*.sqlite3
+
+# Резервные копии
+backups/
+*.bak
 
 # Python
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
 
-# PyCharm
-.idea/
-
-# База данных и резервные копии
-*.db
-*.sqlite3
-backups/
+# Виртуальное окружение
+venv/
+.venv/
+env/
 
 # Логи
 *.log
+logs/
+
+# Настройки IDE
+.idea/
+.vscode/
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+
+# Временные файлы
+*.tmp
+*.temp

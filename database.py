@@ -133,17 +133,22 @@ async def clear_history(user_id):
         await db.commit()
 
 
+
 async def search_facts(user_id, query, limit=5):
     facts = await get_facts(user_id)
 
-    # Извлекаем слова из вопроса
-    query_words = re.findall(r"[а-яёa-z0-9]+", query.lower())
+    # Приводим запрос к нижнему регистру
+    query = query.lower().strip()
 
-    # Убираем короткие и малозначимые слова
+    # Извлекаем слова из запроса
+    query_words = re.findall(r"[а-яёa-z0-9]+", query)
+
+    # Слова, которые обычно не помогают при поиске
     stop_words = {
         "как", "что", "где", "когда", "мне", "мой",
         "моя", "мое", "это", "для", "над", "или",
-        "есть", "был", "была", "были"
+        "есть", "был", "была", "были", "кто",
+        "меня", "зовут"
     }
 
     query_words = {
@@ -151,16 +156,37 @@ async def search_facts(user_id, query, limit=5):
         if len(word) >= 3 and word not in stop_words
     }
 
+    # Определяем, спрашивает ли пользователь о себе
+    identity_questions = (
+        "кто я",
+        "как меня зовут",
+        "мое имя",
+        "моё имя",
+        "назови мое имя",
+        "назови моё имя"
+    )
+
+    asks_about_identity = any(
+        phrase in query
+        for phrase in identity_questions
+    )
+
     results = []
 
     for fact_id, fact in facts:
-        fact_words = re.findall(r"[а-яёa-z0-9]+", fact.lower())
+        fact_lower = fact.lower()
+
+        fact_words = re.findall(
+            r"[а-яёa-z0-9]+",
+            fact_lower
+        )
 
         score = 0
 
+        # Обычный поиск по словам
         for query_word in query_words:
             for fact_word in fact_words:
-                # Учитываем некоторые окончания русских слов
+
                 if (
                     query_word == fact_word
                     or query_word.startswith(fact_word)
@@ -169,10 +195,28 @@ async def search_facts(user_id, query, limit=5):
                     score += 1
                     break
 
+        # Дополнительная проверка вопросов об имени пользователя
+        if asks_about_identity:
+            identity_markers = (
+                "я ",
+                "меня зовут",
+                "мое имя",
+                "моё имя"
+            )
+
+            if any(
+                marker in fact_lower
+                for marker in identity_markers
+            ):
+                score += 3
+
         if score > 0:
-            results.append((score, fact))
+            results.append((score, fact_id, fact))
 
     # Сначала наиболее подходящие факты
     results.sort(key=lambda item: item[0], reverse=True)
 
-    return [fact for score, fact in results[:limit]]
+    return [
+        fact
+        for score, fact_id, fact in results[:limit]
+    ]
