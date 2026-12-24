@@ -1,9 +1,21 @@
+# Секреты
 .env
+
+# Виртуальное окружение
 .venv/
 venv/
+
+# Python
 __pycache__/
 *.py[cod]
+
+# PyCharm
 .idea/
-database.db
+
+# База данных и резервные копии
 *.db
+*.sqlite3
+backups/
+
+# Логи
 *.log
